@@ -4,8 +4,9 @@ import React, { useState, useEffect } from "react"
 import Navbar from "@/components/navbar"
 import Footer from "@/components/footer"
 import { User, Bell, CreditCard, ChevronDown, Loader2, AlertTriangle, Trash2, History, Calendar, DollarSign, Tag } from "lucide-react"
-import { getUserProfile, updateUserProfile, deleteUserAccount, removeTokens } from "@/services/authService"
+import { getUserProfile, updateUserProfile, deleteUserAccount, removeTokens, profileWhatsApp } from "@/services/authService"
 import { getBookingHistory } from "@/services/tourService"
+import { WhatsAppInput, parseWhatsApp } from "@/components/whatsapp-input"
 import { useRouter } from "next/navigation"
 import {
     AlertDialog,
@@ -17,6 +18,35 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+
+type BookingStatus = 'processing' | 'confirmed' | 'cancelled'
+
+const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
+    processing: 'Processing',
+    confirmed: 'Confirmed',
+    cancelled: 'Cancelled',
+}
+
+const BOOKING_STATUS_STYLES: Record<BookingStatus, string> = {
+    processing: 'bg-amber-50 text-amber-600',
+    confirmed: 'bg-green-50 text-green-600',
+    cancelled: 'bg-red-50 text-red-600',
+}
+
+// Older bookings may still carry open / in_review / accepted / completed.
+const toBookingStatus = (status?: string | null): BookingStatus => {
+    switch ((status || '').toLowerCase()) {
+        case 'accepted':
+        case 'completed':
+        case 'confirmed':
+            return 'confirmed'
+        case 'cancelled':
+        case 'canceled':
+            return 'cancelled'
+        default:
+            return 'processing'
+    }
+}
 
 export default function SettingsPage() {
     const router = useRouter()
@@ -83,7 +113,7 @@ export default function SettingsPage() {
                     first_name: data.first_name || "",
                     last_name: data.last_name || "",
                     email: data.email || "",
-                    phone: data.phone || data.mobile || "",
+                    phone: profileWhatsApp(data),
                     day: d,
                     month: m,
                     year: y
@@ -121,6 +151,12 @@ export default function SettingsPage() {
     }
 
     const handleSave = async () => {
+        // WhatsApp is required, with a country code picked from the list.
+        const whatsapp = parseWhatsApp(formData.phone)
+        if (!whatsapp.iso || whatsapp.local.replace(/\D/g, "").length < 4) {
+            showAlert("WhatsApp required", "Select your country code and enter your WhatsApp number.", 'error')
+            return
+        }
         setSaveLoading(true)
         try {
             let formattedDob = null
@@ -250,13 +286,13 @@ export default function SettingsPage() {
                                             />
                                         </div>
                                         <div className="relative">
-                                            <label className="absolute -top-2.5 left-3 px-1 bg-white text-xs text-gray-500 z-10">Mobile Phone</label>
-                                            <input
-                                                type="text"
-                                                name="phone"
+                                            <label className="absolute -top-2.5 left-3 px-1 bg-white text-xs text-gray-500 z-10">WhatsApp</label>
+                                            <WhatsAppInput
+                                                id="settings-whatsapp"
                                                 value={formData.phone}
-                                                onChange={handleChange}
-                                                className="w-full px-4 py-4 border border-gray-300 rounded-lg focus:border-[#1A2B49] outline-none transition font-medium"
+                                                onChange={(phone) => setFormData(prev => ({ ...prev, phone }))}
+                                                fieldClassName="rounded-lg border border-gray-300 py-4 px-4 font-medium focus:border-[#1A2B49]"
+                                                activeItemClassName="bg-blue-50 text-blue-700"
                                             />
                                         </div>
                                     </div>
@@ -376,11 +412,8 @@ export default function SettingsPage() {
                                                             </div>
                                                         </td>
                                                         <td className="px-6 py-5">
-                                                            <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide ${booking.status === 'open' ? 'bg-blue-50 text-blue-600' :
-                                                                booking.status === 'confirmed' ? 'bg-green-50 text-green-600' :
-                                                                    'bg-gray-50 text-gray-600'
-                                                                }`}>
-                                                                {booking.status}
+                                                            <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide ${BOOKING_STATUS_STYLES[toBookingStatus(booking.status)]}`}>
+                                                                {BOOKING_STATUS_LABELS[toBookingStatus(booking.status)]}
                                                             </span>
                                                         </td>
                                                     </tr>

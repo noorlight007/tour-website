@@ -31,6 +31,8 @@ import {
     addToCart,
     AddToCartPayload
 } from "@/services/tourService"
+import { getTravelerLimits, clampTravelerCounts } from "@/lib/travelers"
+import { TicketsLeft } from "@/components/tickets-left"
 import { useAppDispatch } from "@/lib/hooks"
 import { fetchCartCount } from "@/lib/features/cart/cartSlice"
 import { useRouter } from "next/navigation"
@@ -59,7 +61,7 @@ function DatePicker({
     tourId: number
     onDateSelect: (date: TourDate) => void
 }) {
-    const [currentDate, setCurrentDate] = useState(new Date(2026, 0, 1))
+    const [currentDate, setCurrentDate] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1) })
     const [availableDates, setAvailableDates] = useState<TourDate[]>([])
     const [loading, setLoading] = useState(false)
 
@@ -140,7 +142,19 @@ function DatePicker({
     const nextMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1)
     const nextMonthData = renderCalendar(nextMonth)
 
+    const today = new Date()
+    const isAtCurrentMonth = currentDate.getFullYear() === today.getFullYear() && currentDate.getMonth() === today.getMonth()
+
+    // Always open on the current month
+    useEffect(() => {
+        if (isOpen) {
+            const now = new Date()
+            setCurrentDate(new Date(now.getFullYear(), now.getMonth(), 1))
+        }
+    }, [isOpen])
+
     const handlePrevMonth = () => {
+        if (isAtCurrentMonth) return
         setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1))
     }
 
@@ -154,7 +168,7 @@ function DatePicker({
         <div className="absolute top-full right-0 mt-2 bg-white border border-gray-300 rounded-lg shadow-lg p-4 md:p-6 z-50 w-[90vw] max-w-[350px] md:max-w-[700px] md:w-[700px]">
             <div className="flex justify-between items-start">
                 {/* Left Arrow */}
-                <button onClick={handlePrevMonth} className="p-2 hover:bg-gray-100 rounded mt-1">
+                <button onClick={handlePrevMonth} disabled={isAtCurrentMonth} className="p-2 hover:bg-gray-100 rounded mt-1 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent">
                     <ChevronLeft size={20} className="text-gray-600" />
                 </button>
 
@@ -203,37 +217,41 @@ function TravelerCounter({
     isOpen,
     onClose,
     tour,
+    timeSlot,
     counts,
     onUpdateCount
 }: {
     isOpen: boolean
     onClose: () => void
     tour: TourPlan
+    timeSlot?: TourTimeSlot | null
     counts: any
     onUpdateCount: (key: string, delta: number, max: number) => void
 }) {
     if (!isOpen) return null
+
+    const limits = getTravelerLimits(tour, timeSlot)
 
     return (
         <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-gray-300 rounded-lg shadow-lg p-4 z-10 w-[80vw] sm:w-[350px]">
             {/* Changing top-full to bottom-full for this page maybe? Original was top-full. Let's stick to original but ensure z-index */}
 
             {/* Adult */}
-            {tour.max_adults > 0 && (
+            {limits.adults.show && (
                 <div className="mb-4">
                     <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Adult <span className="text-gray-600 font-normal text-xs">(Age {tour.adult_age_min}-{tour.adult_age_max})</span>
+                        Adult <span className="text-gray-600 font-normal text-xs">(Age {tour.adult_age_min}-{tour.adult_age_max})</span><TicketsLeft available={limits.adults.available} />
                     </label>
                     <div className="flex items-center gap-4">
                         <button
-                            onClick={() => onUpdateCount('adults', -1, tour.max_adults)}
+                            onClick={() => onUpdateCount('adults', -1, limits.adults.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Minus size={16} className="text-gray-600" />
                         </button>
                         <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.adults}</span>
                         <button
-                            onClick={() => onUpdateCount('adults', 1, tour.max_adults)}
+                            onClick={() => onUpdateCount('adults', 1, limits.adults.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Plus size={16} className="text-gray-600" />
@@ -243,21 +261,21 @@ function TravelerCounter({
             )}
 
             {/* Child */}
-            {tour.max_children > 0 && (
+            {limits.children.show && (
                 <div className="mb-4">
                     <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Child <span className="text-gray-600 font-normal text-xs">(Age {tour.child_age_min}-{tour.child_age_max})</span>
+                        Child <span className="text-gray-600 font-normal text-xs">(Age {tour.child_age_min}-{tour.child_age_max})</span><TicketsLeft available={limits.children.available} />
                     </label>
                     <div className="flex items-center gap-4">
                         <button
-                            onClick={() => onUpdateCount('children', -1, tour.max_children)}
+                            onClick={() => onUpdateCount('children', -1, limits.children.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Minus size={16} className="text-gray-600" />
                         </button>
                         <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.children}</span>
                         <button
-                            onClick={() => onUpdateCount('children', 1, tour.max_children)}
+                            onClick={() => onUpdateCount('children', 1, limits.children.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Plus size={16} className="text-gray-600" />
@@ -267,21 +285,21 @@ function TravelerCounter({
             )}
 
             {/* Infant */}
-            {tour.max_infants > 0 && (
+            {limits.infants.show && (
                 <div className="mb-4">
                     <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Infant <span className="text-gray-600 font-normal text-xs">(Age {tour.infant_age_min}-{tour.infant_age_max})</span>
+                        Infant <span className="text-gray-600 font-normal text-xs">(Age {tour.infant_age_min}-{tour.infant_age_max})</span><TicketsLeft available={limits.infants.available} />
                     </label>
                     <div className="flex items-center gap-4">
                         <button
-                            onClick={() => onUpdateCount('infants', -1, tour.max_infants)}
+                            onClick={() => onUpdateCount('infants', -1, limits.infants.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Minus size={16} className="text-gray-600" />
                         </button>
                         <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.infants}</span>
                         <button
-                            onClick={() => onUpdateCount('infants', 1, tour.max_infants)}
+                            onClick={() => onUpdateCount('infants', 1, limits.infants.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Plus size={16} className="text-gray-600" />
@@ -291,21 +309,21 @@ function TravelerCounter({
             )}
 
             {/* Youth */}
-            {(tour as any).max_youth > 0 && (
+            {limits.youths.show && (
                 <div className="mb-4">
                     <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Youth <span className="text-gray-600 font-normal text-xs">(Age {(tour as any).youth_age_min}-{(tour as any).youth_age_max})</span>
+                        Youth <span className="text-gray-600 font-normal text-xs">(Age {(tour as any).youth_age_min}-{(tour as any).youth_age_max})</span><TicketsLeft available={limits.youths.available} />
                     </label>
                     <div className="flex items-center gap-4">
                         <button
-                            onClick={() => onUpdateCount('youths', -1, (tour as any).max_youth)}
+                            onClick={() => onUpdateCount('youths', -1, limits.youths.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Minus size={16} className="text-gray-600" />
                         </button>
                         <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.youths}</span>
                         <button
-                            onClick={() => onUpdateCount('youths', 1, (tour as any).max_youth)}
+                            onClick={() => onUpdateCount('youths', 1, limits.youths.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Plus size={16} className="text-gray-600" />
@@ -314,29 +332,6 @@ function TravelerCounter({
                 </div>
             )}
 
-            {/* Student UE */}
-            {(tour as any).max_student_eu > 0 && (
-                <div className="mb-4">
-                    <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Student EU <span className="text-gray-600 font-normal text-xs">(Age {(tour as any).student_eu_age_min}-{(tour as any).student_eu_age_max})</span>
-                    </label>
-                    <div className="flex items-center gap-4">
-                        <button
-                            onClick={() => onUpdateCount('students', -1, (tour as any).max_student_eu)}
-                            className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
-                        >
-                            <Minus size={16} className="text-gray-600" />
-                        </button>
-                        <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.students}</span>
-                        <button
-                            onClick={() => onUpdateCount('students', 1, (tour as any).max_student_eu)}
-                            className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
-                        >
-                            <Plus size={16} className="text-gray-600" />
-                        </button>
-                    </div>
-                </div>
-            )}
 
         </div>
     )
@@ -381,8 +376,7 @@ export default function TourAvailabilityPage({ tourId }: { tourId: number }) {
             adults: 1,
             children: 0,
             infants: 0,
-            youths: 0,
-            students: 0
+            youths: 0
         }
     })
 
@@ -426,20 +420,26 @@ export default function TourAvailabilityPage({ tourId }: { tourId: number }) {
         if (selectedTimeSlot) localStorage.setItem('selectedTimeSlot', JSON.stringify(selectedTimeSlot))
     }, [selectedTimeSlot])
 
+    // Fetch time slots; the selected slot is refreshed too so its remaining tickets stay current
+    const refreshTimeSlots = async (dateId: number) => {
+        try {
+            const data = await getTourTimeSlots(dateId)
+            setTimeSlots(data.results)
+            setSelectedTimeSlot((prev) => prev ? data.results.find(s => s.id === prev.id) ?? prev : prev)
+        } catch (error) {
+            console.error("Failed to fetch time slots", error)
+        }
+    }
+
     // Fetch time slots when date changes
     useEffect(() => {
-        if (selectedDate) {
-            const fetchTimeSlots = async () => {
-                try {
-                    const data = await getTourTimeSlots(selectedDate.id)
-                    setTimeSlots(data.results)
-                } catch (error) {
-                    console.error("Failed to fetch time slots", error)
-                }
-            }
-            fetchTimeSlots()
-        }
+        if (selectedDate) refreshTimeSlots(selectedDate.id)
     }, [selectedDate])
+
+    // Keep traveler counts within the per-category and slot limits
+    useEffect(() => {
+        if (tour) setCounts((prev: any) => clampTravelerCounts(prev, getTravelerLimits(tour, selectedTimeSlot)))
+    }, [tour, selectedTimeSlot])
 
     const [isTravelerPickerOpen, setIsTravelerPickerOpen] = useState(false)
     const travelerPickerRef = useRef<HTMLDivElement>(null)
@@ -503,12 +503,15 @@ export default function TourAvailabilityPage({ tourId }: { tourId: number }) {
                 num_children: counts.children,
                 num_infants: counts.infants,
                 num_youth: counts.youths,
-                num_student_eu: counts.students,
+                num_student_eu: 0,
                 tour_plan: tour.id,
                 time_slot: selectedTimeSlot.id
             }
 
             const response = await addToCart(payload)
+
+            // The backend has taken these tickets from the slot
+            refreshTimeSlots(selectedDate.id)
 
             // Save ID to local storage (append to list)
             const existingIds = localStorage.getItem('cartItemId')
@@ -525,7 +528,7 @@ export default function TourAvailabilityPage({ tourId }: { tourId: number }) {
             // Reset state / UI
             setSelectedDate(null)
             setSelectedTimeSlot(null)
-            setCounts({ adults: 1, children: 0, infants: 0, youths: 0, students: 0 })
+            setCounts({ adults: 1, children: 0, infants: 0, youths: 0 })
             setShowBookingButtons(false)
 
             setShowBookingButtons(false)
@@ -559,7 +562,7 @@ export default function TourAvailabilityPage({ tourId }: { tourId: number }) {
             num_children: counts.children,
             num_infants: counts.infants,
             num_youth: counts.youths,
-            num_student_eu: counts.students,
+            num_student_eu: 0,
             tour_plan: tour.id,
             time_slot: selectedTimeSlot.id
         }
@@ -593,7 +596,6 @@ export default function TourAvailabilityPage({ tourId }: { tourId: number }) {
         if (counts.children > 0) parts.push(`Child x ${counts.children}`)
         if (counts.infants > 0) parts.push(`Infant x ${counts.infants}`)
         if (counts.youths > 0) parts.push(`Youth x ${counts.youths}`)
-        if (counts.students > 0) parts.push(`Student x ${counts.students}`)
         return parts.join(", ") || "Select travelers"
     }
 
@@ -612,7 +614,6 @@ export default function TourAvailabilityPage({ tourId }: { tourId: number }) {
             total += counts.children * Number(tour.price_child)
             total += counts.infants * Number(tour.price_infant)
             if ((tour as any).price_youth) total += counts.youths * Number((tour as any).price_youth)
-            if ((tour as any).price_student_eu) total += counts.students * Number((tour as any).price_student_eu)
         }
         return total.toFixed(2)
     }
@@ -806,6 +807,7 @@ export default function TourAvailabilityPage({ tourId }: { tourId: number }) {
                                         isOpen={isTravelerPickerOpen}
                                         onClose={() => setIsTravelerPickerOpen(false)}
                                         tour={tour}
+                                        timeSlot={selectedTimeSlot}
                                         counts={counts}
                                         onUpdateCount={handleUpdateCount}
                                     />
@@ -855,10 +857,12 @@ export default function TourAvailabilityPage({ tourId }: { tourId: number }) {
                                     )}
                                 </div>
 
-                                <div className="flex items-center gap-2 text-teal-600 md:justify-end justify-start">
-                                    <Check size={18} />
-                                    <span className="text-sm font-medium">Free cancellation</span>
-                                </div>
+                                {tour.free_cancellation && (
+                                    <div className="flex items-center gap-2 text-teal-600 md:justify-end justify-start">
+                                        <Check size={18} />
+                                        <span className="text-sm font-medium">Free cancellation within 24 hours</span>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>

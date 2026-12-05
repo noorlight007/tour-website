@@ -1,76 +1,22 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, Calendar } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { getBlogs, formatBlogDate } from "@/services/blogService";
+import { mediaUrl } from "@/lib/media";
 
-const blogs = [
-  {
-    id: 1,
-    title: "How to Book Italy Attractions Like a Pro: Skip-the-Line, Timed Entry & Smart Tips",
-    excerpt:
-      "Italy’s top sights sell out fast—especially in peak season. Learn when to book, how timed-entry works, and how skip-the-line tickets can save you hours in Rome, Florence, and Venice.",
-    image: "/blogs/thumb_how_to_book_italy.png",
-    date: "February 15, 2026",
-    category: "Travel Tips",
-    link: "/blog/italy-top-sights",
-  },
-  {
-    id: 2,
-    title: "Colosseum, Roman Forum & Palatine Hill – Private 3 Hour Tour (What’s Worth It?)",
-    excerpt:
-      "Thinking about a private Colosseum tour? Here’s what you’ll actually see in 3 hours, who it’s best for, and how it compares to standard entry or group tours.",
-    image: "/blogs/thumb_Colosseum_Roman.png",
-    date: "February 10, 2026",
-    category: "Day Trips",
-    link: "/blog/private-3-hour-tour",
-  },
-  {
-    id: 3,
-    title:
-      "Vatican Museums & Sistine Chapel: A Complete Visitor Guide",
-    excerpt:
-      "The Vatican Museums and the Sistine Chapel are among the most visited cultural sites in the world. Located within Vatican City, these landmarks offer an extraordinary journey through art, history, and religion.",
-    image: "/blogs/vatican-sistine.png",
-    date: "March 2026",
-    category: "Ticket Guide",
-    link: "/blog/vatican-sistine",
-  },
-  {
-    id: 4,
-    title:
-      "St. Peter’s Basilica & Colosseum: What to Know Before You Visit",
-    excerpt:
-      "Rome is home to some of the most iconic landmarks in the world, and two of the most essential stops on any itinerary are St. Peter’s Basilica and the Colosseum. While they represent very different eras of history, both offer unforgettable experiences.",
-    image: "/blogs/stpeter-colosseum.png",
-    date: "March 2026",
-    category: "Ticket Guide",
-    link: "/blog/stpeter-colosseum",
-  },
-  {
-    id: 5,
-    title:
-      "First Time in Rome? The Perfect 3-Day Itinerary (With Smart Ticket Planning)",
-    excerpt:
-      "Planning your first trip to Rome can feel overwhelming. With so many iconic landmarks, long queues, and limited time, having a smart itinerary is essential. This 3-day plan helps you experience the best of Rome while booking tickets strategically to avoid crowds.",
-    image: "/blogs/first-time-rome.png",
-    date: "March 2026",
-    category: "Tour Itinerary",
-    link: "/blog/first-time-rome",
-  },
-  {
-    id: 6,
-    title:
-      "Rome Travel Tips 2026: 15 Mistakes Tourists Make (And How to Avoid Them)",
-    excerpt:
-      "Rome is one of the most visited cities in the world—but many travelers make simple mistakes that cost time, money, and experience. Here are 15 common mistakes and how you can avoid them for a smoother trip.",
-    image: "/blogs/rome-travel-tips.png",
-    date: "March 2026",
-    category: "Travel Tips",
-    link: "/blog/rome-travel-tips",
-  },
-];
+type BlogCard = {
+  id: number;
+  title: string;
+  excerpt: string;
+  image: string;
+  date: string;
+  category: string;
+  link: string;
+};
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -92,6 +38,32 @@ const itemVariants = {
 };
 
 const BlogSection = () => {
+  // Blog posts are written in the admin panel and loaded from the API.
+  const [blogs, setBlogs] = useState<BlogCard[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    getBlogs()
+      .then((data) => {
+        setBlogs(
+          data.results.slice(0, 6).map((blog) => ({
+            id: blog.id,
+            title: blog.title,
+            excerpt: blog.excerpt,
+            image: mediaUrl(blog.cover_image) || "/images/carousel1.jpg",
+            date: formatBlogDate(blog),
+            category: blog.category,
+            link: `/blog/${blog.slug}`,
+          }))
+        );
+      })
+      .catch((error) => console.error("Failed to load blogs", error))
+      .finally(() => setLoading(false));
+  }, []);
+
+  // No published posts (or the API is unreachable): leave the section out of the home page.
+  if (loading || blogs.length === 0) return null;
+
   return (
     <section className="w-full bg-gray-50 py-12 sm:py-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -127,6 +99,7 @@ const BlogSection = () => {
               <div className="relative h-56 overflow-hidden">
                 <img
                   src={blog.image}
+                  onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = "/images/carousel1.jpg"; }}
                   alt={blog.title}
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
                 />

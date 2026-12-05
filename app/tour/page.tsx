@@ -6,6 +6,7 @@ import TourCard from "@/components/tour-card"
 import { ChevronDown, X, Search, Loader2 } from "lucide-react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { API_BASE_URL } from "@/services/authService"
+import { mediaUrl } from "@/lib/media"
 import Navbar from "@/components/navbar"
 import Footer from "@/components/footer"
 
@@ -45,14 +46,13 @@ function ToursContent() {
 
                 // Apply Duration Filter
                 if (durationFilter === "0-3") {
-                    params.duration_days_min = 0;
-                    params.duration_days_max = 3;
-                } else if (durationFilter === "4-6") {
-                    // Logic says 4-6 based on user request "4-6 passes 4 and 6"
-                    params.duration_days_min = 4;
-                    params.duration_days_max = 6;
-                } else if (durationFilter === "7+") {
-                    params.duration_days_min = 7;
+                    params.duration_hours_min = 0;
+                    params.duration_hours_max = 3;
+                } else if (durationFilter === "3-6") {
+                    params.duration_hours_min = 3;
+                    params.duration_hours_max = 6;
+                } else if (durationFilter === "6+") {
+                    params.duration_hours_min = 6;
                 }
 
                 // Apply Price Filter
@@ -242,7 +242,7 @@ function ToursContent() {
                                             >
                                                 <div className="w-10 h-10 rounded overflow-hidden shrink-0">
                                                     <img
-                                                        src={(tour.featured_image || (tour.images && tour.images[0]?.file) || "/placeholder.svg")}
+                                                        src={mediaUrl(tour.featured_image || (tour.images && tour.images[0]?.file)) || "/placeholder.svg"}
                                                         alt={tour.title}
                                                         className="w-full h-full object-cover"
                                                     />
@@ -283,9 +283,9 @@ function ToursContent() {
                             )}
                         </SelectTrigger>
                         <SelectContent className="bg-white">
-                            <SelectItem className="cursor-pointer hover:bg-gray-50" value="0-3">0-3 hours</SelectItem>
-                            <SelectItem className="cursor-pointer hover:bg-gray-50" value="4-6">4-6 hours</SelectItem>
-                            <SelectItem className="cursor-pointer hover:bg-gray-50" value="7+">7+ Hours</SelectItem>
+                            <SelectItem className="cursor-pointer hover:bg-gray-50" value="0-3">Up to 3 hours</SelectItem>
+                            <SelectItem className="cursor-pointer hover:bg-gray-50" value="3-6">3-6 hours</SelectItem>
+                            <SelectItem className="cursor-pointer hover:bg-gray-50" value="6+">6+ hours</SelectItem>
                         </SelectContent>
                     </Select>
 

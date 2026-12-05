@@ -18,6 +18,18 @@ import {
     TourTimeSlot,
     AddToCartPayload
 } from "@/services/tourService"
+import { getTravelerLimits, clampTravelerCounts, type TravelerKey } from "@/lib/travelers"
+import { TicketsLeft } from "@/components/tickets-left"
+import { mediaUrl } from "@/lib/media"
+import {
+    getStoredCartIds,
+    releaseCartItems,
+    splitExpiredCartItems,
+    cartItemExpiresAt,
+    formatCountdown
+} from "@/lib/cart"
+import { useAppDispatch } from "@/lib/hooks"
+import { fetchCartCount } from "@/lib/features/cart/cartSlice"
 import { isLoggedIn } from "@/services/authService"
 import { LoginModal } from "@/components/auth/LoginModal"
 import { RegisterModal } from "@/components/auth/RegisterModal"
@@ -46,7 +58,8 @@ import {
     ChevronRight,
     X,
     CheckCircle2,
-    AlertCircle
+    AlertCircle,
+    Clock
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 
@@ -63,7 +76,7 @@ function DatePicker({
     tourId: number
     onDateSelect: (date: TourDate) => void
 }) {
-    const [currentDate, setCurrentDate] = useState(new Date(2026, 0, 1))
+    const [currentDate, setCurrentDate] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1) })
     const [availableDates, setAvailableDates] = useState<TourDate[]>([])
     const [loading, setLoading] = useState(false)
 
@@ -138,7 +151,19 @@ function DatePicker({
     const nextMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1)
     const nextMonthData = renderCalendar(nextMonth)
 
+    const today = new Date()
+    const isAtCurrentMonth = currentDate.getFullYear() === today.getFullYear() && currentDate.getMonth() === today.getMonth()
+
+    // Always open on the current month
+    useEffect(() => {
+        if (isOpen) {
+            const now = new Date()
+            setCurrentDate(new Date(now.getFullYear(), now.getMonth(), 1))
+        }
+    }, [isOpen])
+
     const handlePrevMonth = () => {
+        if (isAtCurrentMonth) return
         setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1))
     }
 
@@ -152,7 +177,7 @@ function DatePicker({
         <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 bg-white border border-gray-300 rounded-lg shadow-lg p-6 z-10 w-[700px]">
             <div className="flex justify-between items-start">
                 {/* Left Arrow */}
-                <button onClick={handlePrevMonth} className="p-2 hover:bg-gray-100 rounded mt-1">
+                <button onClick={handlePrevMonth} disabled={isAtCurrentMonth} className="p-2 hover:bg-gray-100 rounded mt-1 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent">
                     <ChevronLeft size={20} className="text-gray-600" />
                 </button>
 
@@ -201,36 +226,42 @@ function TravelerCounter({
     isOpen,
     onClose,
     tour,
+    timeSlot,
+    reserved,
     counts,
     onUpdateCount
 }: {
     isOpen: boolean
     onClose: () => void
     tour: TourPlan
+    timeSlot?: TourTimeSlot | null
+    reserved?: Partial<Record<TravelerKey, number>>
     counts: any
     onUpdateCount: (key: string, delta: number, max: number) => void
 }) {
     if (!isOpen) return null
 
+    const limits = getTravelerLimits(tour, timeSlot, reserved)
+
     return (
         <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-gray-300 rounded-lg shadow-lg p-4 z-100 w-[350px]">
 
             {/* Adult */}
-            {tour.max_adults > 0 && (
+            {limits.adults.show && (
                 <div className="mb-4">
                     <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Adult <span className="text-gray-600 font-normal text-xs">(Age {tour.adult_age_min}-{tour.adult_age_max})</span>
+                        Adult <span className="text-gray-600 font-normal text-xs">(Age {tour.adult_age_min}-{tour.adult_age_max})</span><TicketsLeft available={limits.adults.available} />
                     </label>
                     <div className="flex items-center gap-4">
                         <button
-                            onClick={() => onUpdateCount('adults', -1, tour.max_adults)}
+                            onClick={() => onUpdateCount('adults', -1, limits.adults.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Minus size={16} className="text-gray-600" />
                         </button>
                         <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.adults}</span>
                         <button
-                            onClick={() => onUpdateCount('adults', 1, tour.max_adults)}
+                            onClick={() => onUpdateCount('adults', 1, limits.adults.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Plus size={16} className="text-gray-600" />
@@ -240,21 +271,21 @@ function TravelerCounter({
             )}
 
             {/* Child */}
-            {tour.max_children > 0 && (
+            {limits.children.show && (
                 <div className="mb-4">
                     <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Child <span className="text-gray-600 font-normal text-xs">(Age {tour.child_age_min}-{tour.child_age_max})</span>
+                        Child <span className="text-gray-600 font-normal text-xs">(Age {tour.child_age_min}-{tour.child_age_max})</span><TicketsLeft available={limits.children.available} />
                     </label>
                     <div className="flex items-center gap-4">
                         <button
-                            onClick={() => onUpdateCount('children', -1, tour.max_children)}
+                            onClick={() => onUpdateCount('children', -1, limits.children.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Minus size={16} className="text-gray-600" />
                         </button>
                         <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.children}</span>
                         <button
-                            onClick={() => onUpdateCount('children', 1, tour.max_children)}
+                            onClick={() => onUpdateCount('children', 1, limits.children.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Plus size={16} className="text-gray-600" />
@@ -264,21 +295,21 @@ function TravelerCounter({
             )}
 
             {/* Infant */}
-            {tour.max_infants > 0 && (
+            {limits.infants.show && (
                 <div className="mb-4">
                     <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Infant <span className="text-gray-600 font-normal text-xs">(Age {tour.infant_age_min}-{tour.infant_age_max})</span>
+                        Infant <span className="text-gray-600 font-normal text-xs">(Age {tour.infant_age_min}-{tour.infant_age_max})</span><TicketsLeft available={limits.infants.available} />
                     </label>
                     <div className="flex items-center gap-4">
                         <button
-                            onClick={() => onUpdateCount('infants', -1, tour.max_infants)}
+                            onClick={() => onUpdateCount('infants', -1, limits.infants.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Minus size={16} className="text-gray-600" />
                         </button>
                         <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.infants}</span>
                         <button
-                            onClick={() => onUpdateCount('infants', 1, tour.max_infants)}
+                            onClick={() => onUpdateCount('infants', 1, limits.infants.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Plus size={16} className="text-gray-600" />
@@ -288,21 +319,21 @@ function TravelerCounter({
             )}
 
             {/* Youth */}
-            {(tour as any).max_youth > 0 && (
+            {limits.youths.show && (
                 <div className="mb-4">
                     <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Youth <span className="text-gray-600 font-normal text-xs">(Age {(tour as any).youth_age_min}-{(tour as any).youth_age_max})</span>
+                        Youth <span className="text-gray-600 font-normal text-xs">(Age {(tour as any).youth_age_min}-{(tour as any).youth_age_max})</span><TicketsLeft available={limits.youths.available} />
                     </label>
                     <div className="flex items-center gap-4">
                         <button
-                            onClick={() => onUpdateCount('youths', -1, (tour as any).max_youth)}
+                            onClick={() => onUpdateCount('youths', -1, limits.youths.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Minus size={16} className="text-gray-600" />
                         </button>
                         <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.youths}</span>
                         <button
-                            onClick={() => onUpdateCount('youths', 1, (tour as any).max_youth)}
+                            onClick={() => onUpdateCount('youths', 1, limits.youths.max)}
                             className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
                         >
                             <Plus size={16} className="text-gray-600" />
@@ -311,29 +342,6 @@ function TravelerCounter({
                 </div>
             )}
 
-            {/* Student UE */}
-            {(tour as any).max_student_eu > 0 && (
-                <div className="mb-4">
-                    <label className="block text-sm font-semibold text-gray-900 mb-2">
-                        Student EU <span className="text-gray-600 font-normal text-xs">(Age {(tour as any).student_eu_age_min}-{(tour as any).student_eu_age_max})</span>
-                    </label>
-                    <div className="flex items-center gap-4">
-                        <button
-                            onClick={() => onUpdateCount('students', -1, (tour as any).max_student_eu)}
-                            className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
-                        >
-                            <Minus size={16} className="text-gray-600" />
-                        </button>
-                        <span className="text-lg font-semibold text-gray-900 w-6 text-center">{counts.students}</span>
-                        <button
-                            onClick={() => onUpdateCount('students', 1, (tour as any).max_student_eu)}
-                            className="p-2 hover:bg-gray-100 rounded-full border border-gray-300"
-                        >
-                            <Plus size={16} className="text-gray-600" />
-                        </button>
-                    </div>
-                </div>
-            )}
 
         </div>
     )
@@ -350,6 +358,7 @@ interface EnhancedCartItem extends CartItem {
 
 export default function CartPage() {
     const router = useRouter()
+    const dispatch = useAppDispatch()
     const [cartItems, setCartItems] = useState<EnhancedCartItem[]>([])
     const [loading, setLoading] = useState(true)
     const [subtotal, setSubtotal] = useState(0)
@@ -362,8 +371,7 @@ export default function CartPage() {
         adults: 0,
         children: 0,
         infants: 0,
-        youths: 0,
-        students: 0
+        youths: 0
     })
     const [editSelectedDate, setEditSelectedDate] = useState<TourDate | null>(null)
     const [editSelectedTimeSlot, setEditSelectedTimeSlot] = useState<TourTimeSlot | null>(null)
@@ -394,9 +402,48 @@ export default function CartPage() {
         setMessageModalOpen(true)
     }
 
+    // Cart hold countdown
+    const [now, setNow] = useState(() => Date.now())
+    const [showReleasedNotice, setShowReleasedNotice] = useState(false)
+    const releasingIdsRef = useRef<Set<number>>(new Set())
+
     useEffect(() => {
         loadCart()
     }, [])
+
+    useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 1000)
+        return () => clearInterval(timer)
+    }, [])
+
+    // Release items whose 30-minute hold has run out
+    useEffect(() => {
+        const expiredIds = cartItems
+            .filter(item => cartItemExpiresAt(item) <= now && !releasingIdsRef.current.has(item.id))
+            .map(item => item.id)
+        if (expiredIds.length === 0) return
+
+        expiredIds.forEach(id => releasingIdsRef.current.add(id))
+        if (expiredIds.includes(editingItemId as number)) handleCancelEdit()
+        const remaining = cartItems.filter(item => !expiredIds.includes(item.id))
+        setCartItems(remaining)
+        setSubtotal(remaining.reduce((acc, item) => acc + parseFloat(item.item_price), 0))
+        setShowReleasedNotice(true)
+        releaseCartItems(expiredIds).finally(() => dispatch(fetchCartCount()))
+    }, [now, cartItems])
+
+    // Tickets the item being edited already holds in its own slot
+    const editingItem = cartItems.find(item => item.id === editingItemId)
+    const editReserved = editingItem && editSelectedTimeSlot?.id === editingItem.time_slot
+        ? { adults: editingItem.num_adults, children: editingItem.num_children, infants: editingItem.num_infants, youths: editingItem.num_youth }
+        : undefined
+
+    // Keep edited traveler counts within the per-category and slot limits
+    useEffect(() => {
+        if (editingItem?.tour && loadingEditItemId === null) {
+            setEditCounts((prev) => clampTravelerCounts(prev, getTravelerLimits(editingItem.tour!, editSelectedTimeSlot, editReserved)))
+        }
+    }, [editingItemId, editSelectedTimeSlot, loadingEditItemId])
 
     // Click outside for edit popovers
     useEffect(() => {
@@ -416,14 +463,7 @@ export default function CartPage() {
     const loadCart = async () => {
         try {
             setLoading(true)
-            const cartIdsStr = localStorage.getItem('cartItemId')
-            if (!cartIdsStr) {
-                setCartItems([])
-                setLoading(false)
-                return
-            }
-
-            const ids = cartIdsStr.split(',').map(id => parseInt(id.trim(), 10)).filter(n => !isNaN(n))
+            const ids = getStoredCartIds()
             if (ids.length === 0) {
                 setCartItems([])
                 setLoading(false)
@@ -432,8 +472,16 @@ export default function CartPage() {
 
             const cartResponse = await getCart(ids)
 
+            // Forget items the backend already released and release any past their hold
+            const { live, missing, expired } = splitExpiredCartItems(ids, cartResponse)
+            if (missing.length > 0 || expired.length > 0) {
+                setShowReleasedNotice(true)
+                await releaseCartItems([...missing, ...expired])
+                dispatch(fetchCartCount())
+            }
+
             // Enrich items with tour details
-            const enrichedItems = await Promise.all(cartResponse.results.map(async (item) => {
+            const enrichedItems = await Promise.all(live.map(async (item) => {
                 try {
                     // Fetch Tour Details
                     const tour = await getTourById(item.tour_plan)
@@ -502,8 +550,7 @@ export default function CartPage() {
                 adults: freshItem.num_adults,
                 children: freshItem.num_children,
                 infants: freshItem.num_infants,
-                youths: freshItem.num_youth,
-                students: freshItem.num_student_eu
+                youths: freshItem.num_youth
             })
 
             // We need to resolve the Date object and TimeSlot object for the picker
@@ -554,7 +601,7 @@ export default function CartPage() {
 
     const handleCancelEdit = () => {
         setEditingItemId(null)
-        setEditCounts({ adults: 0, children: 0, infants: 0, youths: 0, students: 0 })
+        setEditCounts({ adults: 0, children: 0, infants: 0, youths: 0 })
         setEditSelectedDate(null)
         setEditSelectedTimeSlot(null)
         setEditTimeSlots([])
@@ -573,7 +620,7 @@ export default function CartPage() {
                 num_children: editCounts.children,
                 num_infants: editCounts.infants,
                 num_youth: editCounts.youths,
-                num_student_eu: editCounts.students,
+                num_student_eu: 0,
                 tour_plan: tourId,
                 time_slot: editSelectedTimeSlot.id
             }
@@ -641,7 +688,6 @@ export default function CartPage() {
         if (editCounts.children > 0) parts.push(`Child x ${editCounts.children}`)
         if (editCounts.infants > 0) parts.push(`Infant x ${editCounts.infants}`)
         if (editCounts.youths > 0) parts.push(`Youth x ${editCounts.youths}`)
-        if (editCounts.students > 0) parts.push(`Student x ${editCounts.students}`)
         return parts.join(", ") || "Select travelers"
     }
 
@@ -664,6 +710,16 @@ export default function CartPage() {
             <main className="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
                 <h1 className="text-2xl font-semibold text-[#051036] mb-8">Your Cart</h1>
 
+                {showReleasedNotice && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-800 flex gap-3 items-start mb-6">
+                        <Clock size={18} className="flex-shrink-0 mt-0.5" />
+                        <span className="flex-grow">Some items were held for more than 30 minutes, so they were removed from your cart and their tickets released. You can add them again if they are still available.</span>
+                        <button onClick={() => setShowReleasedNotice(false)} className="text-amber-700 hover:text-amber-900" aria-label="Dismiss">
+                            <X size={18} />
+                        </button>
+                    </div>
+                )}
+
                 {cartItems.length === 0 ? (
                     <div className="bg-white rounded-lg shadow-sm p-8 text-center">
                         <p className="text-gray-600 text-lg">Your cart is currently empty.</p>
@@ -680,7 +736,7 @@ export default function CartPage() {
                                         <div className="w-full sm:w-32 h-32 flex-shrink-0 bg-gray-200 rounded-lg overflow-hidden">
                                             {item.tour?.images && item.tour.images.length > 0 ? (
                                                 <img
-                                                    src={item.tour.images[0].file}
+                                                    src={mediaUrl(item.tour.images[0].file)}
                                                     alt={item.tour.title}
                                                     className="w-full h-full object-cover"
                                                 />
@@ -719,9 +775,17 @@ export default function CartPage() {
                                             )}
 
                                             {/* Free Cancellation */}
-                                            <div className="flex items-center gap-2 text-sm text-teal-700 font-medium mb-4">
-                                                <Check size={16} className="stroke-2" />
-                                                <span>Free cancellation</span>
+                                            {item.tour?.free_cancellation !== false && (
+                                                <div className="flex items-center gap-2 text-sm text-teal-700 font-medium mb-2">
+                                                    <Check size={16} className="stroke-2" />
+                                                    <span>Free cancellation within 24 hours</span>
+                                                </div>
+                                            )}
+
+                                            {/* Cart hold countdown */}
+                                            <div className={`flex items-center gap-2 text-sm font-medium mb-4 ${cartItemExpiresAt(item) - now < 5 * 60 * 1000 ? "text-red-600" : "text-orange-600"}`}>
+                                                <Clock size={16} />
+                                                <span>Reserved for {formatCountdown(cartItemExpiresAt(item) - now)}</span>
                                             </div>
 
                                             {/* EDIT FORM (Show if editing) */}
@@ -752,6 +816,8 @@ export default function CartPage() {
                                                                     isOpen={isEditTravelerPickerOpen}
                                                                     onClose={() => setIsEditTravelerPickerOpen(false)}
                                                                     tour={item.tour}
+                                                                    timeSlot={editSelectedTimeSlot}
+                                                                    reserved={editReserved}
                                                                     counts={editCounts}
                                                                     onUpdateCount={handleUpdateCount}
                                                                 />
@@ -895,7 +961,7 @@ export default function CartPage() {
 
                                 <div className="flex items-center gap-2 text-sm text-gray-600">
                                     <Check size={18} className="text-teal-600" />
-                                    <span>Free cancellation <br /><span className="text-gray-400 text-xs">Until 24 hours before activity</span></span>
+                                    <span>Free cancellation within 24 hours <br /><span className="text-gray-400 text-xs">Until 24 hours before activity</span></span>
                                 </div>
                             </div>
 
